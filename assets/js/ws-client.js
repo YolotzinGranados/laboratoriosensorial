@@ -1,83 +1,81 @@
+// El canal público confirma cada gesto únicamente en la conexión que lo envió.
 export class WsClient {
   ready = false;
   active = false;
-  attempt = 0;
-  seen = new Set();
-
-  constructor(settings, session, onStatus, onEvent, Socket = WebSocket) {
-    Object.assign(this, { settings, session, onStatus, onEvent, Socket });
-    const url = new URL(settings.ws);
-    if (url.protocol !== 'wss:' || url.username || url.password) throw Error('WSS requerido.');
+  pending = new Map();
+  constructor(settings, status, event, Socket = WebSocket) {
+    Object.assign(this, { settings, status, event, Socket });
   }
-
   start() {
     this.stop();
     this.active = true;
     this.attempt = 0;
-    this.connect();
+    this.open();
   }
-
-  connect() {
-    if (!this.active || !this.session.authorized) return this.stop();
-    this.onStatus('Conectando');
-    let socket;
-    try { socket = new this.Socket(this.settings.ws, ['bearer', this.session.token]); }
-    catch { return this.stop('WSS inválido'); }
-    this.socket = socket;
-    const current = () => this.socket === socket;
-    let last = performance.now();
-    const transportFailed = () => {
-      this.ready = false;
-      this.onStatus('Sin comunicación');
-      socket.close();
-    };
-    this.watchdog = setInterval(() => {
-      if (!current()) return;
-      if (performance.now() - last > 9000 || !this.session.authorized) transportFailed();
-      else if (socket.readyState === 1) socket.send('ping');
-    }, 3000);
-    socket.onopen = () => { if (current()) this.onStatus('Esperando estado inicial'); };
-    socket.onmessage = event => {
-      if (!current()) return;
-      let message;
-      try { message = JSON.parse(event.data); } catch { return; }
-      if (message?.id_vehiculo !== this.settings.vehicle) return;
-      const { tipo, event_id } = message;
-      if (!['estado_inicial', 'pong', 'movimiento', 'error', 'dispositivo_offline'].includes(tipo)) return;
-      if (tipo === 'estado_inicial' || tipo === 'pong') last = performance.now();
-      if (tipo === 'estado_inicial' && socket.protocol === 'bearer') {
+  open() {
+    const socket = this.socket = new this.Socket(this.settings.ws);
+    this.status('Conectando');
+    this.timer = setTimeout(() => socket.close(), 8000);
+    socket.onopen = () => { if (socket === this.socket) this.status('Esperando al laboratorio'); };
+    socket.onmessage = e => {
+      if (socket !== this.socket) return;
+      let data;
+      try { data = JSON.parse(e.data); } catch { return; }
+      if (data?.simulado !== true) return;
+      if (data.tipo === 'laboratorio_listo') {
+        clearTimeout(this.timer);
         this.ready = true;
         this.attempt = 0;
-        this.onStatus('Autenticado');
+        this.status('Laboratorio conectado');
+        this.event(data);
       }
-      if (tipo === 'error') transportFailed();
-      if (event_id) {
-        if (this.seen.has(event_id)) return;
-        this.seen.add(event_id);
-        if (this.seen.size > 128) this.seen.delete(this.seen.values().next().value);
+      const item = this.pending.get(data.id);
+      if (data.tipo === 'gesto_simulado' && item && item.name === data.comando) {
+        this.pending.delete(data.id);
+        clearTimeout(item.timer);
+        item.resolve(data);
+        this.event(data);
       }
-      if (tipo !== 'pong') this.onEvent(message);
     };
-    socket.onerror = () => { if (current()) transportFailed(); };
-    socket.onclose = ({ code }) => {
-      if (!current()) return;
-      clearInterval(this.watchdog);
-      this.ready = false;
+    socket.onerror = () => { if (socket === this.socket) socket.close(); };
+    socket.onclose = e => {
+      if (socket !== this.socket) return;
+      this.clear();
+      this.status('Laboratorio cerrado (' + e.code + '). Verifica el permiso de esta página.');
       const delay = this.settings.reconnect[this.attempt++];
-      this.onStatus(`Cerrado (${code})`);
-      if (this.active && this.session.authorized && delay && ![4401, 4403, 4404].includes(code)) {
-        this.retry = setTimeout(() => this.connect(), delay);
-      }
+      if (this.active && delay && e.code !== 1008) this.timer = setTimeout(() => this.open(), delay);
     };
   }
-
-  stop(label = 'Desconectado') {
-    this.active = this.ready = false;
-    clearTimeout(this.retry);
-    clearInterval(this.watchdog);
+  async send(command) {
     const socket = this.socket;
+    // El servidor exige al menos 50 ms entre mensajes, incluido DETENER.
+    if (command.nombre === 'DETENER') await new Promise(done => setTimeout(done, 65));
+    if (!this.ready || socket !== this.socket || socket.readyState !== 1) throw Error('Canal cerrado');
+    const id = crypto.randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(Error('Sin confirmación del laboratorio'));
+      }, 4000);
+      this.pending.set(id, { name: command.nombre, resolve, reject, timer });
+      socket.send(JSON.stringify({ tipo: 'gesto_simulado', comando: command.nombre, id }));
+    });
+  }
+  clear() {
+    clearTimeout(this.timer);
+    this.ready = false;
+    for (const item of this.pending.values()) {
+      clearTimeout(item.timer);
+      item.reject(Error('Conexión interrumpida'));
+    }
+    this.pending.clear();
+  }
+  stop(label = 'Desconectado') {
+    this.active = false;
+    this.clear();
+    const old = this.socket;
     this.socket = null;
-    socket?.close();
-    this.onStatus(label);
+    old?.close();
+    this.status(label);
   }
 }

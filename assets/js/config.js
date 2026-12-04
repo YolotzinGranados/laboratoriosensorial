@@ -1,6 +1,5 @@
 export const config = Object.freeze({
   api: 'https://44.196.22.143:8000',
-  ws: 'wss://44.196.22.143:8000/ws/vehiculos/1',
   vehicle: 1,
   origin: 'SENSORES_52',
   stale: 400,
@@ -30,17 +29,9 @@ export function resolveCommand(catalog, intent) {
 }
 
 
-// El perfil admite otro host del mismo backend; conserva las rutas revisadas.
-export function connectionUrls(apiValue, wsValue, vehicle) {
-  const api = new URL(apiValue.trim());
-  if (api.protocol !== 'https:' || api.username || api.password ||
-      api.pathname !== '/' || api.search || api.hash) {
-    throw new Error('API HTTPS requiere solo el origen, sin /docs ni credenciales.');
-  }
-  const wss = new URL(wsValue.trim() || `/ws/vehiculos/${vehicle}`, api);
-  if (!wsValue.trim()) wss.protocol = 'wss:';
-  if (wss.protocol !== 'wss:' || wss.username || wss.password || wss.hash) {
-    throw new Error('Introduce una URL WSS válida sin credenciales.');
-  }
-  return { api: api.origin, ws: wss.href };
+export function connectionUrls(value) {
+  const url = new URL(value.trim());
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
+      !['/', '/docs', '/health'].includes(url.pathname)) throw Error('Revisa la dirección HTTPS del servidor.');
+  return { api: url.origin, ws: 'wss://' + url.host + '/ws/laboratorio-cv' };
 }

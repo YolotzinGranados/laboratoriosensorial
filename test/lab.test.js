@@ -111,65 +111,36 @@ test('Modo local mantiene pulso de 500 ms y nunca transmite', () => {
   assert.equal(controller.armed, false);
 });
 
-test('Adaptador REST aplica Bearer, usa ID y conserva el rechazo 409', async () => {
-  const api = new ApiClient(config, async (url, options) => {
-    assert.equal(url.pathname, '/vehiculos/1/movimientos');
-    assert.equal(options.method, 'POST');
-    assert.equal(options.headers.Authorization, 'Bearer prueba');
-    assert.deepEqual(JSON.parse(options.body), { id_comando: 3, origen: config.origin });
-    return new Response('{"detail":"Placa ausente"}', { status: 409 });
-  });
-  api.token = 'prueba';
-  api.expires = Date.now() + 1000;
-  await assert.rejects(api.send({ id_comando: 3, codigo: 9 }, true), /HTTP 409/);
-});
 
-test('Adaptador WSS se autentica, filtra vehículo y deduplica', () => {
+test('Una sola dirección para el laboratorio', () => {
+  assert.equal(connectionUrls('https://lab.example/docs').ws, 'wss://lab.example/ws/laboratorio-cv');
+  assert.throws(() => connectionUrls('http://lab.example'));
+});
+test('Catálogo público sin credenciales', async () => {
+  const api = new ApiClient(config, async (url, options) => {
+    assert.equal(url.pathname, '/laboratorio-cv/catalogo');
+    assert.equal(options.credentials, 'omit');
+    return new Response('[]');
+  });
+  assert.deepEqual(await api.catalog(), []);
+});
+test('El laboratorio confirma únicamente el gesto con su mismo ID', async () => {
   let socket;
-  class FakeSocket {
-    protocol = 'bearer';
-    constructor(url, protocols) {
-      assert.equal(url, config.ws);
-      assert.deepEqual(protocols, ['bearer', 'prueba']);
-      socket = this;
-    }
+  class Fake {
+    readyState = 1;
+    constructor(...args) { assert.equal(args.length, 1); socket = this; }
+    send(data) { this.sent = JSON.parse(data); }
     close() {}
-    message(body) { this.onmessage({ data: JSON.stringify(body) }); }
   }
   const events = [];
-  const ws = new WsClient(config, { token: 'prueba', authorized: true },
-    () => {}, event => events.push(event.tipo), FakeSocket);
+  const ws = new WsClient({ ...config, ...connectionUrls(config.api) }, () => {}, e => events.push(e), Fake);
   ws.start();
-  assert.equal(ws.ready, false);
-  socket.message({ tipo: 'estado_inicial', id_vehiculo: 2 });
-  assert.equal(ws.ready, false);
-  socket.message({ tipo: 'estado_inicial', id_vehiculo: 1 });
-  assert.equal(ws.ready, true);
-  const move = { tipo: 'movimiento', id_vehiculo: 1, event_id: 'único' };
-  socket.message(move);
-  socket.message(move);
-  assert.deepEqual(events, ['estado_inicial', 'movimiento']);
+  const receive = data => socket.onmessage({ data: JSON.stringify({ ...data, simulado: true }) });
+  receive({ tipo: 'laboratorio_listo' });
+  const pending = ws.send({ nombre: 'AVANZAR' });
+  receive({ ...socket.sent, id: 'otro' });
+  assert.equal(events.length, 1);
+  receive(socket.sent);
+  assert.equal((await pending).comando, 'AVANZAR');
   ws.stop();
-  assert.equal(ws.ready, false);
-});
-
-test('Calibración puede usar orientación vigente mientras armar requiere ambas lecturas', () => {
-  const pose = { time: 100, alpha: 0, beta: 0, gamma: 0 };
-  assert.equal(sampleIsFresh(pose, 200, 400), true);
-  assert.equal(fresh(pose, null, 200, 400), false);
-});
-
-test('Configuración deriva WSS y exige HTTPS sin ruta ni credenciales', () => {
-  assert.deepEqual(connectionUrls('https://lab.example/', '', 1), {
-    api: 'https://lab.example', ws: 'wss://lab.example/ws/vehiculos/1'
-  });
-  assert.throws(() => connectionUrls('https://lab.example/docs', '', 1), /origen/);
-  assert.throws(() => connectionUrls('https://lab.example', 'ws://lab.example/ws', 1), /WSS/);
-});
-
-test('Un inicio de sesión invalidado no instala el JWT', async () => {
-  const api = new ApiClient(config, async () =>
-    new Response('{"access_token":"temporal","expires_in":60}'));
-  await assert.rejects(api.login('test@example.invalid', 'prueba', () => false), /cambió/);
-  assert.equal(api.token, null);
 });

@@ -38,11 +38,11 @@ README.md
 | `orientation-engine.js` | Motor puro con neutral, rotación de ejes beta/gamma por ángulo de pantalla, diferencia angular circular y suavizado exponencial de 65 ms. Comprueba cruce 359°/0° y conflictos en las pruebas unitarias. |
 | `shake-engine.js` | Motor puro que exige impulso y frenado de signo contrario, con bloqueo posterior. Comprueba ambos sentidos y el rechazo de frenados fuera de ventana. |
 | `command-controller.js` | Arma desde neutral, mantiene una sola orden activa, desarma y prioriza STOP. Inyecta reloj, catálogo y transporte. Comprueba pérdida de WSS y ausencia de reenvíos con las pruebas unitarias. |
-| `api-client.js` | Fetch, Bearer, validación de respuesta y timeout de 5 s. Comprueba la ruta y el ID del POST con el adaptador de pruebas. |
-| `ws-client.js` | Autentica en el handshake, espera estado inicial, comprueba comunicación con ping/pong, filtra por vehículo y deduplica por ID. Reintenta con 1, 2, 4, 8 y 15 s tras fallos consecutivos. |
+| `api-client.js` | Consulta pública de salud y catálogo con espera máxima de 8 segundos. |
+| `ws-client.js` | Espera laboratorio_listo y relaciona cada gesto con su confirmación por ID. Reintenta con 1, 2, 4, 8 y 15 s tras fallos consecutivos. |
 | `ui.js` | Coordina sensores, motores, interacción accesible, consola y resultado de cada etapa. Comprueba el flujo completo mediante el simulador. |
 
-El flujo es **muestra → interpretación → habilitación → resolución de catálogo → solicitud REST → aceptación HTTP → observación WSS**. El simulador recorre hasta la interpretación y el control local. La consola conserva las últimas 60 entradas.
+El flujo es **muestra → interpretación → habilitación → resolución de catálogo → envío de prueba por WSS → confirmación por ID**. El simulador recorre hasta la interpretación y el control local. La consola conserva las últimas 60 entradas.
 
 ## Gestos
 
@@ -59,46 +59,13 @@ Los códigos e IDs vigentes aparecen en la interfaz al cargar el catálogo. El d
 
 Para la sacudida se prefiere `acceleration`. Cuando faltan sus componentes se resta a `accelerationIncludingGravity` la proyección de 9.80665 m/s² calculada con la orientación. El método asume la convención de ejes del navegador y una orientación próxima en el tiempo. Las pruebas de proyección cubren tres poses conocidas. La estimación puede degradarse durante giros rápidos y necesita validación en los teléfonos de la entrega. Las muestras que superan 400 ms provocan desarme. Los pulsos de 500 ms son decisiones del navegador. El temporizador y el watchdog de motores corresponden al futuro firmware.
 
-## REST, WSS y RDS
 
-El perfil inicial corresponde a los ZIP revisados. Si cambia el host, pega el origen en **API HTTPS**, sin `/docs`, y pulsa **Aplicar y verificar conexión** antes de iniciar sesión. Deja WSS alternativa vacía para derivarla del origen. Usa únicamente el servidor del laboratorio que conoces. La URL aplicada dura hasta la recarga. Edita `assets/js/config.js` para cambiar el valor inicial o la unidad. Para un contrato diferente, adapta `api-client.js` y `ws-client.js` tras verificar el Swagger. TLS válido y CORS del origen de Pages son requisitos de la prueba real.
+## Conexión sin credenciales
 
-- `GET /health` indica API y RDS. Si no se confirma RDS aparece **Sin verificar**.
-- `POST /auth/login` recibe correo y contraseña. El JWT temporal reside en memoria. `GET /vehiculos/1/comandos` obtiene los IDs y códigos.
-- `POST /vehiculos/1/movimientos` envía `id_comando` y `origen: "SENSORES_52"`. El `201` se muestra como aceptación HTTP.
-- WSS ofrece `bearer` y el JWT como subprotocolos y espera `estado_inicial`. Para el cliente independiente, configura en Postman o equivalente `Sec-WebSocket-Protocol: bearer, <JWT temporal>` y conecta al mismo WSS. Confirma `estado_inicial`, envía el texto `ping` y observa `pong`. El acceso al socket selecciona la unidad activa. Confirma placa desconectada y sesión de laboratorio aislada antes de conectar ambos clientes.
-- Si llega `movimiento`, se filtra por unidad y se registra por separado del HTTP. La coincidencia temporal usa ID, código, origen y una ventana de 8 s, porque el `event_id` no figura en la respuesta REST. Un evento acredita una notificación del servidor.
-- Con el backend de los ZIP y sin placa, el POST devuelve `409` antes de escribir y antes de emitir `movimiento`. Un entorno aislado ya existente que acepte órdenes sin placa permitiría completar la prueba positiva. La interfaz muestra el rechazo y conserva la evidencia de HTTP y WSS por separado.
+Pulsa Conectar al laboratorio. La pantalla consulta /health y /laboratorio-cv/catalogo y deriva /ws/laboratorio-cv de la misma dirección HTTPS. Puedes cambiar el servidor en el desplegable. El envío de gestos requiere sensores reales y habilitación explícita. El canal confirma simulaciones solo al emisor. Los gestos de cabina y elevación de pala quedan disponibles en local porque ese canal carece de esos nombres. Los códigos se muestran únicamente si hay catálogo.
 
-## Pruebas
+El servidor debe tener HTTPS válido y admitir el origen de Pages en el canal de laboratorio y en el catálogo. La versión revisada solo admite la página de visión de Vercel en esas dos rutas. Requiere además CV_LAB_ENABLED y CV_LAB_PUBLIC_CATALOG activos. Las rutas de movimiento real siguen protegidas. Para utilizar el contrato original de movimientos autenticados se necesita la versión anterior. El canal de simulación carece de difusión a un segundo observador y de POST de movimientos.
 
-Ejecuta `npm test` con Node.js 20 o posterior. Las trece pruebas cubren neutral, ruido, cruce circular, estabilidad, conflicto, pantalla rotada, proyección, sacudida, pérdida de datos, catálogo, control y adaptadores con dobles de prueba.
+## Verificación y publicación
 
-| Caso funcional pendiente de ejecutar en teléfono o servicio real | Comprobación |
-| --- | --- |
-| Permisos iOS/Android, denegación y datos nulos | Ver ausencia de lectura y estado DESARMADO; volver a activar desde un clic. |
-| Cada gesto y botón en local | Ver intención y DETENER al liberar; probar signos en retrato y paisaje tras recalibrar. |
-| Ocultar, desenfocar, perder sensores o girar pantalla | Ver desarme; retornar a neutral y habilitar con una pulsación nueva. |
-| TLS, CORS, JWT incorrecto, cierre WSS y red sin conexión | Ver error y desarme. La reconexión requiere rearme explícito antes de una nueva orden. |
-| API/RDS y WSS en navegador más cliente independiente | Consultar diagnóstico, abrir ambos sockets y verificar estado inicial y pong. |
-| Cada asociación real sin placa | Solicitar con habilitación mantenida, esperar rechazo 409 según el ZIP y comprobar ausencia de movimiento asociado en ambos clientes. |
-| Orden aceptada en entorno aislado que la permita | Registrar solicitud, HTTP 201 y evento en ambos clientes con UTC y código; documentar la correlación aproximada. |
-
-## Checklist de seguridad
-
-- [x] Local y desarmado al iniciar. Simulador local sin transporte de órdenes.
-- [x] JWT en memoria, URLs seguras, sin claves AWS, RDS o tokens en los archivos.
-- [x] Datos remotos mediante `textContent`; no se envían muestras de sensores.
-- [x] Neutral y habilitación mantenida, sin colas de reenvío ni rearme por reconexión.
-- [x] DETENER puede solicitarse por REST tras perder WSS si hay sesión y catálogo válidos. El POST prioritario puede coincidir con otro ya en tránsito. El navegador no garantiza el orden de llegada, aceptación ni detención física.
-- [ ] Verificar TLS, origen autorizado, catálogo vigente y doble cliente en el despliegue real.
-
-## GitHub Pages
-
-Publica en un repositorio nuevo de esta práctica. Desde la carpeta del proyecto, agrega los archivos a Git y sube `main`. En **Settings → Pages → Build and deployment** elige **Deploy from a branch**, `main` y `/(root)`. Abre la URL HTTPS que muestra Pages. Si el servidor conserva los ajustes del ZIP, acepta el origen `https://yolotzingranados.github.io`. Otro propietario cambiaría el origen y necesita autorización en el despliegue existente para REST y WSS. La publicación local sigue funcionando aunque el origen remoto no esté autorizado.
-
-## Integración futura con CONTROL
-
-Reutiliza `SensorManager`, `orientationStep` y `shakeStep`. Entrega las intenciones semánticas al controlador de órdenes de CONTROL e inyecta su reloj, catálogo, transporte y política de permisos. Mantén una sesión, un WebSocket y un árbitro de movimientos por vehículo. Gestiona alta y baja de listeners al entrar y salir de la vista. Conserva arriba la prioridad STOP y el rearme por neutral. Verifica el watchdog en firmware antes de habilitar motores.
-
-Referencias: [permisos de movimiento](https://developer.mozilla.org/en-US/docs/Web/API/DeviceMotionEvent/requestPermission_static), [permisos de orientación](https://developer.mozilla.org/en-US/docs/Web/API/DeviceOrientationEvent/requestPermission_static), [fuente de publicación de GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
+Ejecuta npm test. Comprueba después en el teléfono los permisos, signos, pérdida de datos, liberación y recepción de cada confirmación. Publica el contenido en la raíz de main del repositorio laboratoriosensorial y selecciona esa raíz en Pages. Para integrar después en CONTROL reutiliza los motores puros e inyecta su controlador y sesión compartida. Mantén las lecturas en el navegador y el watchdog futuro en hardware.
