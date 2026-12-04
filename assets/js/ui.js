@@ -20,24 +20,7 @@ let simulated = false;
 let sensorStarted = false;
 let lastReport = '';
 
-const names = {
-  AVANCE: 'AVANZAR',
-  RETROCESO: 'RETROCEDER',
-  IZQUIERDA: 'GIRAR_IZQUIERDA',
-  DERECHA: 'GIRAR_DERECHA',
-  CABINA_IZQ: 'CERRAR_PALA',
-  CABINA_DER: 'ABRIR_PALA',
-  ELEVAR: 'SUBIR_BRAZO',
-  BAJAR: 'BAJAR_BRAZO',
-  BRAZO_SUBIR: 'SUBIR_BRAZO',
-  BRAZO_BAJAR: 'BAJAR_BRAZO',
-  ABRIR: 'ABRIR_PALA',
-  CERRAR: 'CERRAR_PALA',
-  LUZ: 'LUZ',
-  SONIDO: 'SONIDO',
-  STOP: 'DETENER',
-};
-const lookup = intent => names[intent] ? { nombre: names[intent] } : null;
+const lookup = intent => resolveCommand(catalog, intent);
 
 function log(message) {
   const item = document.createElement('li');
@@ -48,14 +31,18 @@ function log(message) {
 
 const controller = new CommandController({
   now, lookup, pulse: config.pulse,
-  canStop: () => ws.ready,
-  canMove: () => sensorStarted && !simulated && ws.ready && !document.hidden,
-  send: command => ws.send(command),
+  canStop: () => api.authorized,
+  canMove: () => api.authorized && ws.ready && sensorStarted && !simulated && !document.hidden,
+  send: command => api.send(command),
   report(type, detail) {
     if (type === 'request') {
-      set('requested', detail.nombre + ' · prueba');
-      log('Enviado al laboratorio · ' + detail.nombre);
-    } else if (type === 'accepted') log('Gesto confirmado · ' + detail.comando);
+      set('requested', detail.nombre + ' · ID ' + detail.id_comando + ' · código ' + detail.codigo);
+      set('http', 'Enviando');
+      log('Solicitud REST · ' + detail.nombre);
+    } else if (type === 'accepted') {
+      set('http', 'HTTP ' + detail.status + ' · Aceptado');
+      log('HTTP ' + detail.status + ' · Orden registrada');
+    }
     else {
       if (type === 'stop') { manual = undefined; set('gesture', 'DETENER'); lastReport = ''; }
       log(String(detail));
@@ -64,7 +51,7 @@ const controller = new CommandController({
 });
 
 function makeSocket() {
-  return new WsClient(settings, status => {
+  return new WsClient(settings, api, status => {
     set('ws', status);
     set('connection-status', status);
     log(status);
@@ -72,7 +59,13 @@ function makeSocket() {
       controller.stop('Conexión perdida');
       controller.remote = el('remote').checked = false;
     }
-  }, message => set('event', message.comando ? message.comando + ' · simulación confirmada' : 'Laboratorio listo'));
+  }, message => {
+    const text = message.tipo === 'movimiento'
+      ? message.comando + ' · código ' + message.codigo
+      : message.tipo;
+    set('event', text);
+    if (message.tipo !== 'pong') log('WSS · ' + text);
+  });
 }
 let ws = makeSocket();
 
@@ -88,6 +81,7 @@ function endSession() {
   controller.release();
   controller.remote = el('remote').checked = false;
   ws.stop();
+  api.clear();
   catalog = [];
   el('catalog').replaceChildren();
   set('http', 'Sin consultar');
@@ -102,42 +96,56 @@ el('api-url').value = settings.api;
 el('connection').onsubmit = async event => {
   event.preventDefault();
   endSession();
-  const attempt = sessionAttempt;
   try {
     settings = { ...config, ...connectionUrls(el('api-url').value) };
     api = new ApiClient(settings);
     ws = makeSocket();
     set('connection-status', 'Comprobando el servidor…');
-    const body = await api.health();
-    if (attempt !== sessionAttempt) return;
+    const { data: body } = await api.health();
     set('api', body.estado === 'ok' ? 'Disponible' : 'Respuesta inesperada');
     set('rds', body.base_datos === 'conectada' ? 'Conectada' : 'Sin verificar');
-
-    ws.start();
+    set('connection-status', 'Servidor disponible. Inicia sesión para abrir WSS.');
   } catch (error) {
-    if (attempt === sessionAttempt) set('connection-status', 'No se pudo conectar. Abre la dirección del servidor y comprueba que sea válida. ' + error.message);
-    return;
+    set('connection-status', 'No se pudo verificar el servidor. ' + error.message);
   }
+};
+
+el('login').onsubmit = async event => {
+  event.preventDefault();
+  const button = el('login').querySelector('button');
+  const password = el('password').value;
+  el('password').value = '';
+  button.disabled = true;
+  ws.stop();
+  controller.remote = el('remote').checked = false;
   try {
-    const rows = await api.catalog();
-    if (attempt !== sessionAttempt) return;
-    catalog = rows;
-    set('http', 'Recibido');
+    set('connection-status', 'Iniciando sesión…');
+    await api.login(el('email').value, password);
+    catalog = await api.catalog();
+    set('http', 'Catálogo recibido · ' + catalog.length + ' comandos');
     el('catalog').replaceChildren(...Object.keys(aliases).map(intent => {
       const item = document.createElement('li');
-      const row = resolveCommand(catalog, intent);
-      item.textContent = intent + (row ? ' · ' + row.nombre + ' · código ' + row.codigo : ' · Sin asociación única');
+      const command = lookup(intent);
+      item.textContent = intent + (command
+        ? ' · ' + command.nombre + ' · código ' + command.codigo
+        : ' · Sin asociación única');
       return item;
     }));
+    ws = makeSocket();
+    ws.start();
   } catch (error) {
-    if (attempt === sessionAttempt) set('http', 'Catálogo no disponible · ' + error.message);
+    api.clear();
+    set('connection-status', 'No fue posible iniciar sesión. ' + error.message);
+    log('Sesión · ' + error.message);
+  } finally {
+    button.disabled = false;
   }
 };
 el('disconnect').onclick = endSession;
 el('remote').onchange = () => {
   controller.release();
   const allowed = el('remote').checked && controller.canMove();
-  if (el('remote').checked && !allowed) set('connection-status', 'Activa los sensores y espera a que se conecte el laboratorio.');
+  if (el('remote').checked && !allowed) set('connection-status', 'Inicia sesión, espera WSS y activa sensores antes de enviar.');
   controller.remote = el('remote').checked = allowed;
 };
 

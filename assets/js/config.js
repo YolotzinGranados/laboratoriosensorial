@@ -33,5 +33,5 @@ export function connectionUrls(value) {
   const url = new URL(value.trim());
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
       !['/', '/docs', '/health'].includes(url.pathname)) throw Error('Revisa la dirección HTTPS del servidor.');
-  return { api: url.origin, ws: 'wss://' + url.host + '/ws/laboratorio-cv' };
+  return { api: url.origin, ws: 'wss://' + url.host + '/ws/vehiculos/1' };
 }

@@ -69,20 +69,25 @@
 <dl class="trace">
 <div><dt>Gesto</dt><dd id="gesture">—</dd></div>
 <div><dt>Comando solicitado</dt><dd id="requested">—</dd></div>
-<div><dt>Consulta del catálogo</dt><dd id="http">—</dd></div>
+<div><dt>Resultado HTTP</dt><dd id="http">—</dd></div>
 <div><dt>Último evento WSS</dt><dd id="event">—</dd></div>
 </dl>
 </section>
 <section class="panel" aria-labelledby="connection-title">
-<h2 id="connection-title">Conexión al laboratorio</h2>
+<h2 id="connection-title">Conexión al vehículo</h2>
 <form id="connection" class="login">
 <details><summary>Dirección del servidor</summary>
 <label>Servidor HTTPS <input id="api-url" type="url" required></label></details>
-<button type="submit">Conectar al laboratorio</button>
+<button type="submit">Verificar servidor</button>
 </form>
 <p id="connection-status" role="status"></p>
-<button id="disconnect" type="button">Desconectar</button>
-<label class="check"><input id="remote" type="checkbox"> Compartir gestos de prueba con el laboratorio</label>
+<form id="login" class="login">
+<label>Correo <input id="email" type="email" autocomplete="username" required></label>
+<label>Contraseña <input id="password" type="password" autocomplete="current-password" required></label>
+<button type="submit">Iniciar sesión y conectar WSS</button>
+</form>
+<button id="disconnect" type="button">Cerrar sesión</button>
+<label class="check"><input id="remote" type="checkbox"> Enviar movimientos al vehículo</label>
 <details><summary>Catálogo activo y asociaciones</summary><ul id="catalog"></ul></details>
 </section>
 <section class="panel" aria-labelledby="log-title">

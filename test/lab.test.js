@@ -112,16 +112,18 @@ test('Modo local mantiene pulso de 500 ms y nunca transmite', () => {
 });
 
 
-test('Una sola dirección para el laboratorio', () => {
-  assert.equal(connectionUrls('https://lab.example/docs').ws, 'wss://lab.example/ws/laboratorio-cv');
+test('Una sola dirección para el WebSocket original', () => {
+  assert.equal(connectionUrls('https://lab.example/docs').ws, 'wss://lab.example/ws/vehiculos/1');
   assert.throws(() => connectionUrls('http://lab.example'));
 });
-test('Catálogo público sin credenciales', async () => {
+test('Catálogo autenticado usa Bearer y la ruta original', async () => {
   const api = new ApiClient(config, async (url, options) => {
-    assert.equal(url.pathname, '/laboratorio-cv/catalogo');
-    assert.equal(options.credentials, 'omit');
+    assert.equal(url.pathname, '/vehiculos/1/comandos');
+    assert.equal(options.headers.Authorization, 'Bearer prueba');
     return new Response('[]');
   });
+  api.token = 'prueba';
+  api.expiresAt = Date.now() + 1000;
   assert.deepEqual(await api.catalog(), []);
 });
 
@@ -135,23 +137,25 @@ test('El cliente conserva el contexto de fetch del navegador', async () => {
   await api.health();
   assert.equal(context, globalThis);
 });
-test('El laboratorio confirma únicamente el gesto con su mismo ID', async () => {
+test('El WebSocket original usa el JWT y espera estado inicial', () => {
   let socket;
   class Fake {
     readyState = 1;
-    constructor(...args) { assert.equal(args.length, 1); socket = this; }
-    send(data) { this.sent = JSON.parse(data); }
+    protocol = 'bearer';
+    constructor(url, protocols) {
+      assert.equal(url, 'wss://44.196.22.143:8000/ws/vehiculos/1');
+      assert.deepEqual(protocols, ['bearer', 'prueba']);
+      socket = this;
+    }
     close() {}
   }
   const events = [];
-  const ws = new WsClient({ ...config, ...connectionUrls(config.api) }, () => {}, e => events.push(e), Fake);
+  const session = { token: 'prueba', authorized: true };
+  const ws = new WsClient({ ...config, ...connectionUrls(config.api) }, session, () => {}, e => events.push(e), Fake);
   ws.start();
-  const receive = data => socket.onmessage({ data: JSON.stringify({ ...data, simulado: true }) });
-  receive({ tipo: 'laboratorio_listo' });
-  const pending = ws.send({ nombre: 'AVANZAR' });
-  receive({ ...socket.sent, id: 'otro' });
-  assert.equal(events.length, 1);
-  receive(socket.sent);
-  assert.equal((await pending).comando, 'AVANZAR');
+  socket.onmessage({ data: JSON.stringify({ tipo: 'estado_inicial', id_vehiculo: 1 }) });
+  socket.onmessage({ data: JSON.stringify({ tipo: 'movimiento', id_vehiculo: 1, comando: 'AVANZAR' }) });
+  assert.equal(ws.ready, true);
+  assert.deepEqual(events.map(item => item.tipo), ['estado_inicial', 'movimiento']);
   ws.stop();
 });
