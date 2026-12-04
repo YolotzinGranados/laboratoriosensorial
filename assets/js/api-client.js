@@ -1,7 +1,8 @@
 export class ApiClient {
   constructor(settings, fetcher = fetch) {
     this.settings = settings;
-    this.fetcher = fetcher;
+    // fetch pertenece a Window. Al guardarlo sin bind el navegador rechaza la llamada.
+    this.fetcher = fetcher.bind(globalThis);
   }
 
   async get(path) {

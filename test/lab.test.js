@@ -124,6 +124,17 @@ test('Catálogo público sin credenciales', async () => {
   });
   assert.deepEqual(await api.catalog(), []);
 });
+
+test('El cliente conserva el contexto de fetch del navegador', async () => {
+  let context;
+  const fakeFetch = function () {
+    context = this;
+    return Promise.resolve(new Response('{"estado":"ok"}'));
+  };
+  const api = new ApiClient(config, fakeFetch);
+  await api.health();
+  assert.equal(context, globalThis);
+});
 test('El laboratorio confirma únicamente el gesto con su mismo ID', async () => {
   let socket;
   class Fake {

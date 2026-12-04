@@ -20,9 +20,23 @@ let simulated = false;
 let sensorStarted = false;
 let lastReport = '';
 
-const names = { AVANCE: 'AVANZAR', RETROCESO: 'RETROCEDER', IZQUIERDA: 'IZQUIERDA',
-  DERECHA: 'DERECHA', BRAZO_SUBIR: 'SUBIR_BRAZO', BRAZO_BAJAR: 'BAJAR_BRAZO',
-  ABRIR: 'ABRIR_PALA', CERRAR: 'CERRAR_PALA', LUZ: 'LUZ', SONIDO: 'SONIDO', STOP: 'DETENER' };
+const names = {
+  AVANCE: 'AVANZAR',
+  RETROCESO: 'RETROCEDER',
+  IZQUIERDA: 'IZQUIERDA',
+  DERECHA: 'DERECHA',
+  CABINA_IZQ: 'GIRAR_CABINA_IZQUIERDA',
+  CABINA_DER: 'GIRAR_CABINA_DERECHA',
+  ELEVAR: 'SUBIR_PALA',
+  BAJAR: 'BAJAR_PALA',
+  BRAZO_SUBIR: 'SUBIR_BRAZO',
+  BRAZO_BAJAR: 'BAJAR_BRAZO',
+  ABRIR: 'ABRIR_PALA',
+  CERRAR: 'CERRAR_PALA',
+  LUZ: 'LUZ',
+  SONIDO: 'SONIDO',
+  STOP: 'DETENER',
+};
 const lookup = intent => names[intent] ? { nombre: names[intent] } : null;
 
 function log(message) {
