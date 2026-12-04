@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Control inercial · Práctica 5.2</title>
+<link rel="icon" href="assets/favicon/sensores.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+<link rel="stylesheet" href="assets/css/main.css">
+</head>
+<body>
+<main class="container lab">
+<header>
+<p class="eyebrow">Electrónica sensorial IoT / 5.2</p>
+<h1>Control inercial</h1>
+<p>Práctica independiente · Vehículo <span id="vehicle"></span></p>
+<div class="status" aria-live="polite">
+<span>API <strong id="api">Sin verificar</strong></span>
+<span>WSS <strong id="ws">Desconectado</strong></span>
+<span>RDS <strong id="rds">Sin verificar</strong></span>
+</div>
+</header>
+<div class="dashboard">
+<section class="panel" aria-labelledby="sensor-title">
+<h2 id="sensor-title">Sensores del teléfono</h2>
+<div class="instrument">
+<div class="phone" role="img" aria-label="Teléfono con ejes X a la derecha, Y arriba y Z hacia el observador">
+<i></i><b class="axis-x">X →</b><b class="axis-y">↑ Y</b><b class="axis-z">⊙ Z</b>
+</div>
+<dl class="readings">
+<div><dt>α</dt><dd id="alpha">—</dd></div><div><dt>β</dt><dd id="beta">—</dd></div>
+<div><dt>γ</dt><dd id="gamma">—</dd></div><div><dt>X</dt><dd id="x">—</dd></div>
+<div><dt>Y</dt><dd id="y">—</dd></div><div><dt>Z</dt><dd id="z">—</dd></div>
+<div><dt>Vertical</dt><dd id="vertical">—</dd></div>
+</dl>
+</div>
+<p id="sensor-status" role="status">Sensores desactivados</p>
+<div class="actions">
+<button type="button" id="start">Activar sensores</button>
+<button type="button" id="stop-sensors">Desactivar</button>
+<button type="button" id="calibrate">Calibrar neutral</button>
+</div>
+<details id="simulator">
+<summary>Simulador de escritorio · Solo local</summary>
+<label><input type="checkbox" id="simulate"> Usar muestras sintéticas</label>
+<div class="sliders">
+<label>α <input id="sim-alpha" type="range" min="-45" max="45" value="0"></label>
+<label>β <input id="sim-beta" type="range" min="-45" max="45" value="0"></label>
+<label>γ <input id="sim-gamma" type="range" min="-45" max="45" value="0"></label>
+</div>
+<div class="actions"><button id="sim-up" type="button">Sacudir arriba</button>
+<button id="sim-down" type="button">Sacudir abajo</button></div>
+</details>
+</section>
+<section class="panel" aria-labelledby="control-title">
+<h2 id="control-title">Control</h2>
+<p id="arm" class="state" role="status">LOCAL / DESARMADO</p>
+<p id="hold-help">Calibra en reposo. Mantén pulsado Habilitar desde neutral. Suelta para detener y desarmar.</p>
+<div class="actions main-actions">
+<button class="hold" id="hold" type="button" aria-describedby="hold-help">Mantén para habilitar</button>
+<button class="danger" id="stop" type="button">DETENER</button>
+</div>
+<div class="actions" id="mechanisms">
+<button data-intent="ABRIR">Abrir pala</button><button data-intent="CERRAR">Cerrar pala</button>
+<button data-intent="BRAZO_SUBIR">Subir brazo</button><button data-intent="BRAZO_BAJAR">Bajar brazo</button>
+<button data-intent="LUZ">Luz</button><button data-intent="SONIDO">Sonido</button>
+</div>
+<dl class="trace">
+<div><dt>Gesto</dt><dd id="gesture">—</dd></div>
+<div><dt>Comando solicitado</dt><dd id="requested">—</dd></div>
+<div><dt>Resultado HTTP</dt><dd id="http">—</dd></div>
+<div><dt>Último evento WSS</dt><dd id="event">—</dd></div>
+</dl>
+</section>
+<section class="panel" aria-labelledby="connection-title">
+<h2 id="connection-title">Conexión al laboratorio</h2>
+<p id="endpoint"></p>
+<button id="health" type="button">Verificar API y RDS</button>
+<form id="login" class="login">
+<label>Correo <input id="email" type="email" autocomplete="username" required></label>
+<label>Contraseña <input id="password" type="password" autocomplete="current-password" required></label>
+<button>Iniciar sesión y cargar catálogo</button>
+</form>
+<label class="check"><input id="isolated" type="checkbox"> Confirmo que la placa está desconectada y que puedo seleccionar esta unidad.</label>
+<div class="actions"><button id="connect" type="button">Abrir WSS</button>
+<button id="disconnect" type="button">Cerrar WSS y sesión</button></div>
+<label class="check"><input id="remote" type="checkbox"> Usar REST para las órdenes de esta prueba</label>
+<details><summary>Catálogo activo y asociaciones</summary><ul id="catalog"></ul></details>
+</section>
+<section class="panel" aria-labelledby="log-title">
+<h2 id="log-title">Consola</h2>
+<ol id="log" tabindex="0" aria-label="Registro cronológico"></ol>
+</section>
+</div>
+<footer>Práctica 5.2 · HTML5, Bootstrap 5 y JavaScript · Electrónica sensorial IoT</footer>
+</main>
+<script type="module" src="assets/js/ui.js"></script>
+</body>
+</html>
