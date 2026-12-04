@@ -7,7 +7,7 @@ Aplicación independiente de control inercial para el vehículo 1. Inicia en **L
 1. Extrae el proyecto. Ejecuta `python -m http.server 5500` en la carpeta de `index.html`.
 2. Abre `http://localhost:5500` para usar el simulador de escritorio. Activa las muestras sintéticas, deja los tres controles en cero y calibra.
 3. Mantén **Habilitar** con el puntero o con la barra espaciadora cuando el botón tiene foco. Para arrastrar los controles del simulador mientras habilitas, usa la barra espaciadora y el puntero. Cada pulso o salida de un gesto desarma la sesión de control. Suelta, vuelve a neutral y pulsa de nuevo.
-4. Para teléfono, abre la publicación HTTPS como página de nivel superior. Pulsa **Activar sensores**, concede los permisos y captura neutral con el teléfono quieto y cerca de horizontal. En iOS Safari la solicitud, cuando está disponible, se dispara dentro del clic. En Android Chrome se comprueba que ambos eventos produzcan datos finitos. Navegador, permisos y dispositivo determinan la disponibilidad. Girar entre retrato y paisaje invalida la calibración.
+4. Para teléfono, abre la publicación HTTPS como página de nivel superior. Pulsa **Activar sensores**, concede los permisos y captura neutral con el teléfono quieto y cerca de horizontal. La calibración requiere ángulos vigentes y muestra su resultado junto al botón. Para habilitar se requieren orientación y aceleración vigentes. En iOS Safari la solicitud, cuando está disponible, se dispara dentro del clic. En Android Chrome se comprueba que ambos eventos produzcan datos finitos. Navegador, permisos y dispositivo determinan la disponibilidad. Girar entre retrato y paisaje invalida la calibración.
 
 ## Arquitectura
 
@@ -61,7 +61,7 @@ Para la sacudida se prefiere `acceleration`. Cuando faltan sus componentes se re
 
 ## REST, WSS y RDS
 
-El perfil inicial corresponde a los ZIP revisados. Edita `assets/js/config.js` si cambia el host o la unidad. Para un contrato diferente, adapta `api-client.js` y `ws-client.js` tras verificar el Swagger. TLS válido y CORS del origen de Pages son requisitos de la prueba real.
+El perfil inicial corresponde a los ZIP revisados. Si cambia el host, pega el origen en **API HTTPS**, sin `/docs`, y pulsa **Aplicar y verificar conexión** antes de iniciar sesión. Deja WSS alternativa vacía para derivarla del origen. Usa únicamente el servidor del laboratorio que conoces. La URL aplicada dura hasta la recarga. Edita `assets/js/config.js` para cambiar el valor inicial o la unidad. Para un contrato diferente, adapta `api-client.js` y `ws-client.js` tras verificar el Swagger. TLS válido y CORS del origen de Pages son requisitos de la prueba real.
 
 - `GET /health` indica API y RDS. Si no se confirma RDS aparece **Sin verificar**.
 - `POST /auth/login` recibe correo y contraseña. El JWT temporal reside en memoria. `GET /vehiculos/1/comandos` obtiene los IDs y códigos.
@@ -72,7 +72,7 @@ El perfil inicial corresponde a los ZIP revisados. Edita `assets/js/config.js` s
 
 ## Pruebas
 
-Ejecuta `npm test` con Node.js 20 o posterior. Las diez pruebas cubren neutral, ruido, cruce circular, estabilidad, conflicto, pantalla rotada, proyección, sacudida, pérdida de datos, catálogo, control y adaptadores con dobles de prueba.
+Ejecuta `npm test` con Node.js 20 o posterior. Las trece pruebas cubren neutral, ruido, cruce circular, estabilidad, conflicto, pantalla rotada, proyección, sacudida, pérdida de datos, catálogo, control y adaptadores con dobles de prueba.
 
 | Caso funcional pendiente de ejecutar en teléfono o servicio real | Comprobación |
 | --- | --- |

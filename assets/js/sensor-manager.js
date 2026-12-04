@@ -1,8 +1,10 @@
 import { worldVertical } from './orientation-engine.js';
 
+export const sampleIsFresh = (sample, now, limit) =>
+  Boolean(sample && now >= sample.time && now - sample.time <= limit);
+
 export const fresh = (orientation, motion, now, limit) =>
-  Boolean(orientation && motion && now >= orientation.time && now >= motion.time &&
-    now - orientation.time <= limit && now - motion.time <= limit);
+  sampleIsFresh(orientation, now, limit) && sampleIsFresh(motion, now, limit);
 
 export class SensorManager {
   orientation = null;

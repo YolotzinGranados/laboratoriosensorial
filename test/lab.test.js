@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { config, resolveCommand } from '../assets/js/config.js';
+import { config, connectionUrls, resolveCommand } from '../assets/js/config.js';
 import { orientationStep, relative, worldVertical } from '../assets/js/orientation-engine.js';
 import { shakeStep } from '../assets/js/shake-engine.js';
-import { fresh } from '../assets/js/sensor-manager.js';
+import { fresh, sampleIsFresh } from '../assets/js/sensor-manager.js';
 import { CommandController } from '../assets/js/command-controller.js';
 import { ApiClient } from '../assets/js/api-client.js';
 import { WsClient } from '../assets/js/ws-client.js';
@@ -151,4 +151,25 @@ test('Adaptador WSS se autentica, filtra vehículo y deduplica', () => {
   assert.deepEqual(events, ['estado_inicial', 'movimiento']);
   ws.stop();
   assert.equal(ws.ready, false);
+});
+
+test('Calibración puede usar orientación vigente mientras armar requiere ambas lecturas', () => {
+  const pose = { time: 100, alpha: 0, beta: 0, gamma: 0 };
+  assert.equal(sampleIsFresh(pose, 200, 400), true);
+  assert.equal(fresh(pose, null, 200, 400), false);
+});
+
+test('Configuración deriva WSS y exige HTTPS sin ruta ni credenciales', () => {
+  assert.deepEqual(connectionUrls('https://lab.example/', '', 1), {
+    api: 'https://lab.example', ws: 'wss://lab.example/ws/vehiculos/1'
+  });
+  assert.throws(() => connectionUrls('https://lab.example/docs', '', 1), /origen/);
+  assert.throws(() => connectionUrls('https://lab.example', 'ws://lab.example/ws', 1), /WSS/);
+});
+
+test('Un inicio de sesión invalidado no instala el JWT', async () => {
+  const api = new ApiClient(config, async () =>
+    new Response('{"access_token":"temporal","expires_in":60}'));
+  await assert.rejects(api.login('test@example.invalid', 'prueba', () => false), /cambió/);
+  assert.equal(api.token, null);
 });

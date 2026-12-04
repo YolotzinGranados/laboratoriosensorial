@@ -1,7 +1,7 @@
-import { config, aliases, resolveCommand } from './config.js';
+import { config, aliases, connectionUrls, resolveCommand } from './config.js';
 import { orientationStep } from './orientation-engine.js';
 import { shakeStep } from './shake-engine.js';
-import { SensorManager, fresh } from './sensor-manager.js';
+import { SensorManager, fresh, sampleIsFresh } from './sensor-manager.js';
 import { CommandController } from './command-controller.js';
 import { ApiClient } from './api-client.js';
 import { WsClient } from './ws-client.js';
@@ -10,7 +10,9 @@ const el = id => document.getElementById(id);
 const set = (id, value) => { if (el(id).textContent !== value) el(id).textContent = value; };
 const now = () => performance.now();
 const sensors = new SensorManager();
-const api = new ApiClient(config);
+let settings = { ...config };
+let api = new ApiClient(settings);
+let sessionAttempt = 0;
 let catalog = [];
 let neutral, orientation, lastMotion, lastOrientation, shakeAt, manual;
 let shake = {};
@@ -52,7 +54,8 @@ const controller = new CommandController({
   }
 });
 
-const ws = new WsClient(config, api, status => {
+function makeSocket() {
+  return new WsClient(settings, api, status => {
   set('ws', status);
   log(`WSS · ${status}`);
   if (!ws.ready && controller.remote) controller.stop('WSS no disponible');
@@ -65,36 +68,47 @@ const ws = new WsClient(config, api, status => {
   set('event', event + (matches.length === 1 ? ' · Coincidencia temporal' : ''));
   log(`WSS ← ${event}`);
   if (message.tipo === 'dispositivo_offline' && controller.remote) controller.stop('Dispositivo fuera de línea');
-});
+  });
+}
+let ws = makeSocket();
 
 function resetCalibration() {
   controller.release();
   neutral = orientation = lastMotion = lastOrientation = manual = undefined;
   shake = {};
+  set('calibration-status', 'Sin calibrar');
 }
 
 async function health() {
+  const client = api;
+  set('connection-status', 'Consultando /health…');
   try {
-    const { body } = await api.health();
+    const { body } = await client.health();
+    if (client !== api) return;
     set('api', body.estado === 'ok' ? 'Disponible' : 'Respuesta inesperada');
     set('rds', body.base_datos === 'conectada' ? 'Conectada' : 'Sin verificar');
+    set('connection-status', 'Diagnóstico HTTPS recibido.');
     log('Diagnóstico HTTPS recibido');
   } catch (error) {
+    if (client !== api) return;
     set('api', 'Error');
     set('rds', 'Sin verificar');
+    set('connection-status', `/health · ${error.message}`);
     controller.stop('Fallo API');
     log(`/health · ${error.message}`);
   }
 }
 
 function endSession() {
+  sessionAttempt++;
+  const previous = api;
   controller.stop('Sesión cerrada');
   controller.remote = el('remote').checked = false;
   ws.stop();
-  // Un STOP solicitado al cerrar conserva la sesión hasta iniciar su Fetch.
-  queueMicrotask(() => { api.token = null; api.expires = 0; });
+  queueMicrotask(() => { previous.token = null; previous.expires = 0; });
   catalog = [];
   requests = [];
+  set('session-status', 'Sesión sin iniciar');
   renderCatalog();
 }
 
@@ -109,23 +123,55 @@ function renderCatalog() {
 }
 
 el('vehicle').textContent = config.vehicle;
-el('endpoint').textContent = config.api;
+function renderEndpoints() {
+  set('endpoint', `${settings.api} · ${settings.ws}`);
+}
+el('api-url').value = settings.api;
+renderEndpoints();
 renderCatalog();
 el('health').onclick = health;
+el('connection').onsubmit = event => {
+  event.preventDefault();
+  try {
+    const urls = connectionUrls(el('api-url').value, el('ws-url').value, config.vehicle);
+    endSession();
+    // Procesa primero cualquier STOP ya solicitado al servidor anterior.
+    queueMicrotask(() => {
+      settings = { ...config, ...urls };
+      api = new ApiClient(settings);
+      ws = makeSocket();
+      renderEndpoints();
+      health();
+    });
+  } catch (error) { set('connection-status', error.message); }
+};
 el('login').onsubmit = async event => {
   event.preventDefault();
   const button = el('login').querySelector('button');
   const password = el('password').value;
+  const client = api;
   el('password').value = '';
   button.disabled = true;
   endSession();
+  const attempt = sessionAttempt;
+  const current = () => attempt === sessionAttempt && client === api;
+  set('session-status', 'Iniciando sesión…');
   try {
-    await api.login(el('email').value, password);
-    catalog = await api.catalog();
+    await client.login(el('email').value, password, current);
+    if (!current()) return;
+    set('session-status', 'Sesión iniciada. Cargando catálogo…');
+    const rows = await client.catalog();
+    if (!current()) return;
+    catalog = rows;
     renderCatalog();
+    set('session-status', `Sesión iniciada · ${catalog.length} registros en catálogo`);
     log(`Catálogo recibido: ${catalog.length} registros`);
-  } catch (error) { log(`Sesión/catálogo · ${error.message}`); }
-  finally { button.disabled = false; }
+  } catch (error) {
+    if (!current()) return;
+    const step = client.authorized ? 'Sesión iniciada. Falló el catálogo' : 'Falló el inicio de sesión';
+    set('session-status', `${step} · ${error.message}`);
+    log(`${step} · ${error.message}`);
+  } finally { button.disabled = false; }
 };
 el('connect').onclick = () => {
   if (el('isolated').checked && api.authorized && !simulated) ws.start();
@@ -181,11 +227,19 @@ function samples(time) {
 el('calibrate').onclick = () => {
   const time = now();
   const [pose, motion] = samples(time);
-  if (!fresh(pose, motion, time, config.stale) || Math.hypot(motion.x, motion.y, motion.z) > 2) {
-    return log('Calibración pendiente. Mantén el teléfono en reposo con lecturas disponibles.');
+  if (!sampleIsFresh(pose, time, config.stale)) {
+    const message = 'Sin calibrar. Activa los sensores y espera a que aparezcan los ángulos.';
+    set('calibration-status', message);
+    log(message);
+    return;
   }
   resetCalibration();
   neutral = pose;
+  orientation = orientationStep(null, pose, neutral, pose.time, config);
+  lastOrientation = pose.time;
+  set('calibration-status', sampleIsFresh(motion, time, config.stale)
+    ? 'Neutral calibrado. Mantén el teléfono en esta posición para habilitar.'
+    : 'Neutral calibrado. La habilitación espera datos de aceleración.');
   log('Neutral capturado');
 };
 
@@ -240,16 +294,21 @@ function loop() {
   for (const id of ['alpha', 'beta', 'gamma', 'x', 'y', 'z', 'vertical']) {
     const angular = ['alpha', 'beta', 'gamma'].includes(id);
     const value = (angular ? pose : motion)?.[id];
-    set(id, available && Number.isFinite(value) ? value.toFixed(1) + (angular ? '°' : ' m/s²') : '—');
+    set(id, sampleIsFresh(angular ? pose : motion, time, config.stale) && Number.isFinite(value) ? value.toFixed(1) + (angular ? '°' : ' m/s²') : '—');
   }
   if (sensorStarted || simulated) set('sensor-status', simulated ? 'Simulación local'
     : !available ? 'Esperando datos válidos de orientación y movimiento'
     : motion.estimated ? 'Sensores activos · gravedad estimada' : 'Sensores activos');
-  if (!available || (neutral && pose.screen !== neutral.screen)) {
-    controller.stop(available ? 'Pantalla girada. Recalibra.' : 'Datos de sensores ausentes o atrasados');
+  const rotated = Boolean(neutral && pose && pose.screen !== neutral.screen);
+  if (!available || rotated) {
+    controller.stop(rotated ? 'Pantalla girada. Recalibra.' : 'Datos de sensores ausentes o atrasados');
     orientation = undefined;
     shake = {};
-    if (available) neutral = undefined;
+    lastOrientation = undefined;
+    if (rotated) {
+      neutral = undefined;
+      set('calibration-status', 'Pantalla girada. Vuelve a calibrar.');
+    }
   } else if (neutral) {
     document.querySelector('.phone').style.setProperty('--roll', `${Math.max(-25, Math.min(25, pose.gamma))}deg`);
     if (lastOrientation !== pose.time) {

@@ -29,13 +29,20 @@ export class ApiClient {
       }
       if (!body) throw Error('Respuesta JSON ausente.');
       return { status: response.status, body };
+    } catch (error) {
+      if (error.name === 'AbortError') throw new Error('La API no respondió dentro de 5 segundos.');
+      if (error instanceof TypeError) {
+        throw new Error(`No se pudo acceder a ${new URL(path, this.settings.api).origin}. Comprueba disponibilidad HTTPS, certificado y CORS del origen ${globalThis.location?.origin ?? 'actual'}.`);
+      }
+      throw error;
     } finally { clearTimeout(timer); }
   }
 
-  async login(email, password) {
+  async login(email, password, current = () => true) {
     const { body } = await this.request('/auth/login', {
       authenticated: false, method: 'POST', data: { email, password }
     });
+    if (!current()) throw Error('La conexión cambió durante el inicio de sesión.');
     if (!body.access_token || !(body.expires_in > 0)) throw Error('Respuesta de sesión inesperada.');
     this.token = body.access_token;
     this.expires = Date.now() + body.expires_in * 1000;

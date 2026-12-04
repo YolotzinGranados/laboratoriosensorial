@@ -35,6 +35,7 @@
 </dl>
 </div>
 <p id="sensor-status" role="status">Sensores desactivados</p>
+<p id="calibration-status" role="status">Sin calibrar</p>
 <div class="actions">
 <button type="button" id="start">Activar sensores</button>
 <button type="button" id="stop-sensors">Desactivar</button>
@@ -74,7 +75,14 @@
 </section>
 <section class="panel" aria-labelledby="connection-title">
 <h2 id="connection-title">Conexión al laboratorio</h2>
+<form id="connection" class="login">
+<label>API HTTPS <input id="api-url" type="url" required spellcheck="false"></label>
+<label>URL WSS alternativa <input id="ws-url" type="url" placeholder="Derivada de la API HTTPS" spellcheck="false"></label>
+<button type="submit">Aplicar y verificar conexión</button>
+</form>
 <p id="endpoint"></p>
+<p id="connection-status" role="status"></p>
+<p id="session-status" role="status">Sesión sin iniciar</p>
 <button id="health" type="button">Verificar API y RDS</button>
 <form id="login" class="login">
 <label>Correo <input id="email" type="email" autocomplete="username" required></label>

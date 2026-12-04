@@ -28,3 +28,19 @@ export function resolveCommand(catalog, intent) {
     aliases[intent]?.includes(String(row.nombre).trim().toUpperCase()));
   return matches.length === 1 ? matches[0] : null;
 }
+
+
+// El perfil admite otro host del mismo backend; conserva las rutas revisadas.
+export function connectionUrls(apiValue, wsValue, vehicle) {
+  const api = new URL(apiValue.trim());
+  if (api.protocol !== 'https:' || api.username || api.password ||
+      api.pathname !== '/' || api.search || api.hash) {
+    throw new Error('API HTTPS requiere solo el origen, sin /docs ni credenciales.');
+  }
+  const wss = new URL(wsValue.trim() || `/ws/vehiculos/${vehicle}`, api);
+  if (!wsValue.trim()) wss.protocol = 'wss:';
+  if (wss.protocol !== 'wss:' || wss.username || wss.password || wss.hash) {
+    throw new Error('Introduce una URL WSS válida sin credenciales.');
+  }
+  return { api: api.origin, ws: wss.href };
+}
